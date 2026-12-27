@@ -1,0 +1,103 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Snow Surprise: Gift Rush</title><style>html,body{margin:0;height:100%;background:#0b1e3a;overflow:hidden;font-family:system-ui,sans-serif}canvas{display:block;width:100vw;height:100vh;touch-action:none}</style></head>
+<body><canvas id="c"></canvas><script>
+'use strict';
+// Snow Surprise mode added to Santa's Gift Rush for RUN Winter Jam.
+// Core twist: missed gifts bury themselves in snow mounds. Digging a mound
+// reveals an unknown surprise (treasure, time, shield, coal or yeti) —
+// risk/reward + collection book, not a reskin.
+const cv=document.getElementById('c'),x=cv.getContext('2d');let W,H,DPR;
+function rs(){DPR=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;cv.width=W*DPR;cv.height=H*DPR;x.setTransform(DPR,0,0,DPR,0,0)}addEventListener('resize',rs);rs();
+const R=(a,b)=>a+Math.random()*(b-a),RI=(a,b)=>Math.floor(R(a,b+1)),clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const SURPRISES=[
+ {id:'fox',icon:'🦊',name:'Snow Fox',pts:150,w:14},
+ {id:'crown',icon:'👑',name:'Ice Crown',pts:300,w:7},
+ {id:'gold',icon:'🎁',name:'Golden Gift',pts:200,w:12},
+ {id:'clock',icon:'⏰',name:'+5 Seconds',pts:30,time:5,w:12},
+ {id:'shield',icon:'🛡️',name:'Star Shield',pts:30,shield:1,w:10},
+ {id:'bell',icon:'🔔',name:'Silver Bell',pts:100,w:14},
+ {id:'coal',icon:'🪨',name:'Lump of Coal',pts:-80,w:16},
+ {id:'yeti',icon:'👹',name:'YETI!',pts:-50,time:-3,comboReset:1,w:15}];
+function pickSurprise(){let t=SURPRISES.reduce((s,o)=>s+o.w,0),r=Math.random()*t;for(const o of SURPRISES){r-=o.w;if(r<=0)return o}return SURPRISES[0]}
+let state='title',score=0,best=+(localStorage.getItem('ssgr_best')||0),combo=0,time=90,shake=0,flash=0,last=performance.now(),spawn=0,moundTimer=2,shield=0,dug=0;
+let sleigh={x:.5,vx:0},items=[],mounds=[],parts=[],floats=[],snow=[],stars=[],trees=[],collection=new Set(JSON.parse(localStorage.getItem('ssgr_coll')||'[]'));
+for(let i=0;i<160;i++)snow.push({x:Math.random(),y:Math.random(),s:R(.6,2.6),v:R(.015,.05),p:R(0,6)});
+for(let i=0;i<90;i++)stars.push({x:Math.random(),y:Math.random()*.55,s:R(.5,1.8),p:R(0,6)});
+for(let i=0;i<26;i++)trees.push({x:i/25+R(-.01,.01),s:R(.7,1.5)});
+const keys={};addEventListener('keydown',e=>{keys[e.key]=1;if(e.key===' '||e.key==='Enter')press();if(e.key.toLowerCase()==='d'||e.key==='ArrowDown')dig()});addEventListener('keyup',e=>keys[e.key]=0);
+let drag=null;cv.addEventListener('pointerdown',e=>{const px=e.clientX/W,py=e.clientY/H;
+ if(state==='play'&&py>0.78){ // tap a mound to dig it
+   const m=mounds.find(m=>Math.abs(m.x-px)<0.09); if(m){digMound(m);return}}
+ drag=px;press()});
+cv.addEventListener('pointermove',e=>{if(drag!==null)drag=e.clientX/W});addEventListener('pointerup',()=>drag=null);
+let AC;function ac(){if(!AC)AC=new(window.AudioContext||window.webkitAudioContext)();if(AC.state==='suspended')AC.resume();return AC}
+function tone(f,t=.15,type='sine',g=.1,when=0){try{const a=ac(),o=a.createOscillator(),gn=a.createGain();o.type=type;o.frequency.value=f;gn.gain.setValueAtTime(g,a.currentTime+when);gn.gain.exponentialRampToValueAtTime(.001,a.currentTime+when+t);o.connect(gn).connect(a.destination);o.start(a.currentTime+when);o.stop(a.currentTime+when+t)}catch(e){}}
+function burst(px,py,col,n=14){for(let i=0;i<n;i++)parts.push({x:px,y:py,vx:R(-.25,.25),vy:R(-.45,-.05),life:R(.4,.9),col,s:R(2,5)})}
+function float(px,py,txt,col='#fff'){floats.push({x:px,y:py,txt,col,life:1.2})}
+function start(){state='play';score=0;combo=0;time=90;shield=0;dug=0;items=[];mounds=[];floats=[];spawn=0;moundTimer=1.5;sleigh.x=.5;tone(660,.2);tone(880,.25,'sine',.1,.12)}
+function press(){if(state!=='play')start()}
+function addMound(px){if(mounds.length>=5)return;mounds.push({x:clamp(px??R(.08,.92),.06,.94),age:0,wig:R(0,6),surprise:pickSurprise()})}
+function dig(){if(state!=='play')return;let bestM=null,bd=9;for(const m of mounds){const d=Math.abs(m.x-sleigh.x);if(d<bd){bd=d;bestM=m}}if(bestM&&bd<.22)digMound(bestM);else float(sleigh.x,.72,'No mound here','#bcd')}
+function digMound(m){const i=mounds.indexOf(m);if(i<0)return;mounds.splice(i,1);dug++;const s=m.surprise,mult=1+Math.min(combo,20)*0.1;
+ burst(m.x,.86,'#ffffff',22);burst(m.x,.84,'#ffd75e',10);
+ if(s.comboReset&&shield>0){shield--;float(m.x,.66,'🛡️ Shield blocked the Yeti!','#9fe8ff');tone(520,.2,'triangle')}
+ else{const pts=Math.round(s.pts*(s.pts>0?mult:1));score=Math.max(0,score+pts);if(s.time)time=Math.max(0,time+s.time);if(s.shield)shield=Math.min(2,shield+1);
+  if(s.comboReset){combo=0;shake=8;tone(140,.35,'sawtooth',.12)}else if(s.pts<0){combo=0;tone(220,.25,'square',.07)}else{combo++;tone(990,.15);tone(1320,.2,'sine',.09,.08)}
+  float(m.x,.66,s.icon+' '+s.name+(pts?' '+(pts>0?'+':'')+pts:''),s.pts<0?'#ff9a9a':'#ffe27a')}
+ if(!collection.has(s.id)){collection.add(s.id);localStorage.setItem('ssgr_coll',JSON.stringify([...collection]));float(m.x,.58,'📖 New in Collection Book!','#aef')}
+ if(collection.size>=SURPRISES.length&&!digMound.done){digMound.done=1;score+=500;float(.5,.4,'🏆 Collection complete +500','#ffd75e')}}
+function spawnItem(){const r=Math.random();items.push({x:R(.05,.95),y:-.05,vy:R(.16,.26)*(1+(90-time)/160),vx:R(-.02,.02),kind:r<.08?'gold':r<.16?'coal':'gift',rot:R(0,6),vr:R(-2,2)})}
+function update(dt){const t=performance.now()/1000;
+ for(const s of snow){s.y+=s.v*dt;s.x+=Math.sin(t+s.p)*.008*dt;if(s.y>1){s.y=0;s.x=Math.random()}}
+ parts=parts.filter(p=>(p.life-=dt)>0);for(const p of parts){p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=.7*dt}
+ floats=floats.filter(f=>(f.life-=dt)>0);for(const f of floats)f.y-=.07*dt;
+ if(state!=='play')return;
+ time-=dt;if(time<=0){time=0;state='over';if(score>best){best=score;localStorage.setItem('ssgr_best',best)}tone(523,.3);tone(392,.4,'sine',.1,.2);return}
+ const sp=.85;if(keys.ArrowLeft||keys.a)sleigh.vx=-sp;else if(keys.ArrowRight||keys.d&&false)sleigh.vx=sp;else if(drag!==null)sleigh.vx=clamp((drag-sleigh.x)*6,-1.4,1.4);else sleigh.vx*=.8;
+ if(keys.ArrowRight)sleigh.vx=sp;
+ sleigh.x=clamp(sleigh.x+sleigh.vx*dt,.05,.95);
+ spawn-=dt;if(spawn<=0){spawnItem();spawn=R(.55,.95)*(time<30?.75:1)}
+ moundTimer-=dt;if(moundTimer<=0){addMound();moundTimer=R(3.5,6)}
+ for(const m of mounds)m.age+=dt;
+ items=items.filter(it=>{it.y+=it.vy*dt;it.x+=it.vx*dt;it.rot+=it.vr*dt;
+  if(it.y>.78&&it.y<.88&&Math.abs(it.x-sleigh.x)<.085){combo++;const base=it.kind==='gold'?50:it.kind==='coal'?-30:20;const pts=Math.round(base*(1+Math.min(combo,20)*.1));score=Math.max(0,score+pts);if(it.kind==='coal')combo=0;burst(it.x,.82,it.kind==='gold'?'#ffd75e':'#ff6b81');float(it.x,.72,(pts>0?'+':'')+pts,it.kind==='coal'?'#ff9a9a':'#fff');tone(it.kind==='gold'?1180:760,.12);return false}
+  if(it.y>=.92){if(it.kind!=='coal'&&Math.random()<.75)addMound(it.x);burst(it.x,.92,'#fff',8);if(it.kind!=='coal')float(it.x,.84,'❄ Buried! Tap / D to dig','#cfe9ff');combo=0;return false}
+  return true});
+ shake=Math.max(0,shake-dt*30);flash=Math.max(0,flash-dt*2)}
+function txt(s,px,py,size,col='#fff',align='center',bold=1){x.fillStyle=col;x.font=(bold?'700 ':'')+size+'px system-ui,sans-serif';x.textAlign=align;x.textBaseline='middle';x.fillText(s,px*W,py*H)}
+function draw(){const t=performance.now()/1000;x.save();if(shake)x.translate(R(-shake,shake),R(-shake,shake));
+ const g=x.createLinearGradient(0,0,0,H);g.addColorStop(0,'#0b1e3a');g.addColorStop(.7,'#173a63');g.addColorStop(1,'#dcefff');x.fillStyle=g;x.fillRect(-20,-20,W+40,H+40);
+ x.fillStyle='#f7f3d0';x.beginPath();x.arc(W*.85,H*.12,Math.min(W,H)*.045,0,7);x.fill();
+ for(const s of stars){x.globalAlpha=.4+.6*Math.abs(Math.sin(t*2+s.p));x.fillStyle='#fff';x.fillRect(s.x*W,s.y*H,s.s,s.s)}x.globalAlpha=1;
+ for(const tr of trees){const bx=tr.x*W,by=H*.92,s=tr.s*Math.min(W,H)*.09;x.fillStyle='#123d2b';for(let i=0;i<3;i++){x.beginPath();x.moveTo(bx,by-s*(1.6-i*.35));x.lineTo(bx-s*.42*(1-i*.2),by-s*i*.35);x.lineTo(bx+s*.42*(1-i*.2),by-s*i*.35);x.fill()}}
+ x.fillStyle='#eef7ff';x.beginPath();x.ellipse(W/2,H*1.02,W*.75,H*.16,0,0,7);x.fill();
+ // snow mounds: the Snow Surprise mechanic
+ for(const m of mounds){const mx=m.x*W,my=H*.925,w=Math.min(W,H)*.11*(1+Math.sin(t*3+m.wig)*.03);
+  x.fillStyle='#ffffff';x.beginPath();x.ellipse(mx,my,w,w*.42,0,Math.PI,0);x.fill();
+  x.fillStyle='#cfe6ff';x.beginPath();x.ellipse(mx-w*.25,my-w*.18,w*.45,w*.2,-.3,Math.PI,0);x.fill();
+  txt('?',m.x,.885,Math.min(W,H)*.035,'#3a7bd5');txt('⛏',m.x,.945,Math.min(W,H)*.028)}
+ for(const it of items){x.save();x.translate(it.x*W,it.y*H);x.rotate(it.rot);txt(it.kind==='gold'?'🌟':it.kind==='coal'?'🪨':'🎁',0,0,Math.min(W,H)*.055);x.restore()}
+ // sleigh
+ const sx=sleigh.x*W,sy=H*.83,s=Math.min(W,H);x.save();x.translate(sx,sy);x.rotate(clamp(sleigh.vx,-1,1)*.08);
+ txt('🛷',0,0,s*.11);txt('🎅',-.01,-.045,s*.07);if(shield)txt('🛡️',.055,-.05,s*.04);x.restore();
+ for(const p of parts){x.globalAlpha=clamp(p.life,0,1);x.fillStyle=p.col;x.beginPath();x.arc(p.x*W,p.y*H,p.s,0,7);x.fill()}x.globalAlpha=1;
+ for(const f of floats){x.globalAlpha=clamp(f.life,0,1);txt(f.txt,f.x,f.y,Math.min(W,H)*.032,f.col)}x.globalAlpha=1;
+ x.fillStyle='#fff';for(const sn of snow){x.globalAlpha=.85;x.beginPath();x.arc(sn.x*W,sn.y*H,sn.s,0,7);x.fill()}x.globalAlpha=1;
+ if(state==='play'||state==='over'){txt('Score '+score,.03,.045,Math.min(W,H)*.04,'#fff','left');txt('⏱ '+Math.ceil(time),.97,.045,Math.min(W,H)*.04,time<10?'#ff9a9a':'#fff','right');
+  txt('Combo x'+(1+Math.min(combo,20)*.1).toFixed(1)+'  📖 '+collection.size+'/'+SURPRISES.length,.5,.045,Math.min(W,H)*.03,'#ffe27a');
+  txt('←→/drag catch gifts · tap mound or D/↓ dig the snow surprise',.5,.085,Math.min(W,H)*.024,'#cfe9ff')}
+ if(state==='title'){txt('❄ Snow Surprise ❄',.5,.26,Math.min(W,H)*.075,'#fff');txt('Gift Rush',.5,.35,Math.min(W,H)*.06,'#ffd75e');
+  txt('Catch falling gifts in 90 seconds.',.5,.47,Math.min(W,H)*.032,'#eaf6ff');
+  txt('Missed gifts bury themselves in the snow…',.5,.53,Math.min(W,H)*.032,'#eaf6ff');
+  txt('Dig the mounds: fox, crown, time — or a YETI!',.5,.59,Math.min(W,H)*.032,'#ffe27a');
+  txt('Complete the Collection Book ('+collection.size+'/'+SURPRISES.length+')',.5,.65,Math.min(W,H)*.03,'#aef');
+  txt('▶ Tap / Space to start',.5,.76,Math.min(W,H)*.04,'#fff');if(best)txt('Best '+best,.5,.83,Math.min(W,H)*.03,'#cfe9ff')}
+ if(state==='over'){x.fillStyle='rgba(5,15,35,.55)';x.fillRect(0,0,W,H);txt('Time up!',.5,.32,Math.min(W,H)*.07);txt('Score '+score,.5,.43,Math.min(W,H)*.055,'#ffd75e');
+  txt('Best '+best+' · Dug '+dug+' surprises · 📖 '+collection.size+'/'+SURPRISES.length,.5,.52,Math.min(W,H)*.032,'#eaf6ff');
+  txt(SURPRISES.map(o=>collection.has(o.id)?o.icon:'❔').join(' '),.5,.60,Math.min(W,H)*.045);
+  txt('▶ Tap / Space to play again',.5,.72,Math.min(W,H)*.04)}
+ x.restore()}
+function loop(now){const dt=Math.min(.05,(now-last)/1000);last=now;update(dt);draw();requestAnimationFrame(loop)}requestAnimationFrame(loop);
+// self-test hooks (harmless in production)
+window.__SSGR={start,dig,digMound,addMound,get state(){return state},get score(){return score},get mounds(){return mounds},get collection(){return collection},setTime(v){time=v}};
+</script></body></html>
